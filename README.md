@@ -37,10 +37,12 @@ python main.py --web
 | 页面 | 功能 |
 |------|------|
 | Dashboard | 账户概览、持仓列表、近期交易 |
-| Market | K线图表（ECharts），输入symbol查看行情 |
+| Market | K线图表（日K/周K/月K/分时），支持滚轮缩放和拖拽平移 |
 | Orders | 下单（买入/卖出）、订单列表 |
-| Backtest | 选择策略→配置参数→运行回测→查看结果 |
+| Backtest | 选择策略→配置参数→参考股票→运行回测→进度条→累计收益率曲线（含参考股票对比） |
 | Risk | 回撤监控条、7条风控规则状态 |
+
+页面底部有可折叠的实时日志面板，显示系统运行日志。
 
 #### 前端开发模式
 
@@ -62,11 +64,17 @@ from qtrade.data.manager import DataManager
 dm = DataManager()
 dm.init()
 
-# 下载日K数据
+# 下载日K数据（mootdx TCP源，最稳定）
 dm.sync_daily("000001", start_date="20200101")  # AKShare 纯数字代码
 
 # 查询日K（本地无数据自动下载）
 df = dm.get_daily("SZ000001", start="2024-01-01", end="2024-12-31")
+
+# 下载分钟K数据（新浪源）
+dm.sync_min("000001", freq="1")
+
+# 查询分钟K（本地无数据自动下载）
+df = dm.get_min("SZ000001", freq="1")
 
 # 查询本地已有股票代码
 symbols = dm.get_symbols()
@@ -82,10 +90,13 @@ from qtrade.backtest.engine import run_backtest
 
 strategy = DoubleMAStrategy()
 result = run_backtest(strategy, start_date="2024-01-01", end_date="2024-12-31")
-print(result)  # total_return, sharpe, max_drawdown, win_rate 等
+print(result)  # total_return, sharpe, max_drawdown, win_rate, daily_nav 等
 ```
 
-也可通过 Web 界面的 Backtest 页面运行。
+也可通过 Web 界面的 Backtest 页面运行。回测在后台线程执行，进度通过 WebSocket 实时推送：
+- 进度条显示百分比和当前运行到的交易日
+- 结果包含每日净值数据 (`daily_nav`)，前端渲染累计收益率曲线
+- 可设置参考股票代码，曲线中叠加参考股票的累计收益率做对比
 
 ### 5. 实盘交易（模拟模式）
 
@@ -163,8 +174,8 @@ qtrade/
 │   └── config.py       # 全局配置（PROJECT_ROOT, DB_PATH等）
 │
 ├── data/               # 数据模块
-│   ├── database.py     # SQLite引擎（WAL模式，bar_daily/bar_min表，CRUD）
-│   ├── downloader.py   # AKShare下载器（东方财富→新浪自动切换）
+│   ├── database.py     # SQLite引擎（WAL模式，bar_daily/bar_min表，线程安全连接）
+│   ├── downloader.py   # 多源下载器（日K: mootdx→EM→新浪；分钟K: 新浪→EM）
 │   └── manager.py      # DataManager（统一查询接口，本地无数据自动下载）
 │
 ├── strategy/           # 策略模块
@@ -174,7 +185,7 @@ qtrade/
 │
 ├── backtest/           # 回测模块
 │   ├── data_adapter.py # Rqalpha数据适配（SqliteDayBarStore → numpy；手动初始化BaseDataSource绕开bundle依赖）
-│   └── engine.py       # run_backtest() — monkey-patch注入自定义数据源，StrategyBase→rqalpha策略代码
+│   └── engine.py       # run_backtest() — monkey-patch注入数据源，进度回调，提取daily_nav
 │
 ├── trade/              # 执行模块
 │   ├── gateway.py      # BaseGateway(ABC) + XtpGateway骨架 + 数据类型（OrderData/TradeData/PositionData/AccountData）
@@ -187,9 +198,9 @@ qtrade/
 │   └── manager.py      # RiskManager — check_order(下单前) + on_bar(K线回调触发止损止盈)
 │
 └── web/                # Web监控
-    ├── app.py          # Flask+SocketIO，注册蓝图+WebSocket推送
+    ├── app.py          # Flask+SocketIO，注册蓝图+WebSocket推送（行情/订单/持仓/资金/日志）
     ├── api/            # 4个蓝图（account/market/order/strategy）
-    └── frontend/       # Vue3+Vite+ECharts（5页面，深色主题）
+    └── frontend/       # Vue3+Vite+ECharts（5页面+日志面板，深色主题）
 ```
 
 ### 关键设计决策
@@ -224,20 +235,53 @@ Rqalpha 默认依赖官方数据 bundle，但我们需要用 SQLite 本地数据
 def init(context):
     context._strategy = _STRATEGY_INSTANCE_
     context._strategy.init()
+    context._bar_count = 0
+    context._total_bars = _TOTAL_BARS_
 
 def handle_bar(context, bar_dict):
     context._strategy.bind(context, bar_dict)
     context._strategy.on_bar(bar_dict)
+    context._bar_count += 1
+    if hasattr(_builtins_, '_BT_PROGRESS_FN_') and _builtins_._BT_PROGRESS_FN_:
+        _builtins_._BT_PROGRESS_FN_(context._bar_count, context._total_bars, str(context.now))
 ```
 无需正则提取源码（早期方案有Bug），直接调用即可。
 
 #### 6. Symbol 格式统一
 
-系统中 symbol 格式统一为 `SH600000`/`SZ000001`（带交易所前缀）。AKShare 使用纯数字（如 `000001`），Rqalpha 使用 `SZ000001`。`DataManager._normalize_symbol()` 和 `downloader._normalize_symbol()` 负责格式转换。
+系统中 symbol 格式统一为 `SH600000`/`SZ000001`/`BJ832000`（带交易所前缀）。代码规则：
+- 上交所：6(主板)、5(ETF/基金)、9(科创板) → SH
+- 深交所：0(主板)、1(ETF)、3(创业板) → SZ
+- 北交所：8 → BJ
 
-#### 7. AKShare 多源切换
+AKShare 使用纯数字（如 `000001`），mootdx 也使用纯数字。`_normalize_symbol()` 和 `_to_mootdx_symbol()` 负责格式转换。
 
-东方财富源（EM）在部分网络环境连接失败，新浪源可用但 `end_date` 不能为空字符串。`AkshareDownloader` 实现自动切换：先尝试 EM，失败后切换新浪。
+#### 7. 数据源多源自动切换
+
+参考 `simonlin1212/a-stock-data` 的数据源优先级方案：
+
+**日K线**：mootdx(TCP通达信) → 东方财富(EM) → 新浪
+- mootdx 通过 TCP 7709 端口直连通达信服务器，极稳定，不会被封IP
+- 东方财富/新浪为 HTTP 备用源
+
+**分钟K线**：新浪(`stock_zh_a_minute`) → 东方财富(`stock_zh_a_hist_min_em`)
+- 新浪源返回完整 OHLC+datetime+amount 数据，覆盖股票+ETF+指数
+- 东方财富当前连接不稳定，作为备用
+- mootdx 的 `minutes()` 方法缺少 OHLC 数据，不适合分时图
+
+每个源失败时自动切换下一个，所有源都失败才返回空结果。
+
+#### 8. 回测进度与异步执行
+
+回测在后台线程运行（`threading.Thread`），POST `/api/backtest` 立即返回 `{status: "started"}`。进度通过 SocketIO `backtest_progress` 事件推送（百分比+当前交易日），结果通过 `backtest_result` 事件推送。交易日总数通过 SQL 查询 `SELECT COUNT(DISTINCT date) FROM bar_daily` 计算。
+
+#### 9. 回测结果可视化
+
+回测结果包含 `daily_nav` 数组（每日日期+净值+日收益率），前端渲染累计收益率曲线 `(nav-1)*100%`。可选设置参考股票（benchmark），后端从 DataManager 获取参考股票日K数据计算其累计收益率，叠加在同一曲线图中对比。
+
+#### 10. SQLite 线程安全
+
+SQLite 单连接在多线程（Flask + SocketIO）中使用 `check_same_thread=False`，并通过 `_ensure_conn()` 自动重连（`SELECT 1` 测试）。避免 Flask debug reloader 导致的子进程 DB 连接失效问题。
 
 ### EventType 全表
 
@@ -266,12 +310,29 @@ def handle_bar(context, bar_dict):
 | GET | /api/positions | 持仓列表 |
 | GET | /api/orders | 全部订单（可按symbol过滤） |
 | GET | /api/orders/active | 未完成订单 |
-| GET | /api/daily/<symbol> | 日K数据（start/end参数） |
+| GET | /api/trades | 成交记录 |
+| GET | /api/logs | 历史日志（limit参数） |
+| GET | /api/daily/<symbol> | 日K数据（start/end/freq参数，freq支持daily/weekly/monthly） |
+| GET | /api/min/<symbol> | 分钟K数据（date参数，指定某天的分时数据） |
+| GET | /api/min_dates/<symbol> | 分钟数据可用日期列表 |
 | GET | /api/symbols | 已有股票代码列表 |
 | GET | /api/strategies | 可用策略列表 |
 | POST | /api/order | 下单（symbol/direction/volume/price） |
 | DELETE | /api/order/<id> | 撤单 |
-| POST | /api/backtest | 运行回测（strategy/start_date/end_date/capital） |
+| POST | /api/backtest | 运行回测（strategy/start_date/end_date/capital/benchmark），异步执行 |
+
+### WebSocket 事件
+
+| 事件名 | 方向 | 数据 |
+|--------|------|------|
+| backtest_progress | server→client | {step, percent, bar_count, total_bars} |
+| backtest_result | server→client | 回测结果（含 daily_nav/benchmark_nav） |
+| bar_update | server→client | K线数据推送 |
+| order_update | server→client | 订单状态变更 |
+| trade_update | server→client | 成交推送 |
+| position_update | server→client | 持仓变更 |
+| account_update | server→client | 资金变更 |
+| log_message | server→client | 实时日志 |
 
 ### 数据库表结构
 
@@ -301,11 +362,12 @@ SQLite 使用 WAL 模式，支持并发读写。
 | 包 | 版本 | 用途 |
 |-----|------|------|
 | rqalpha | 6.1.4 | 回测引擎 |
-| akshare | — | 历史数据下载 |
+| akshare | — | 历史数据下载（东方财富/新浪） |
+| mootdx | 0.11.7 | 日K数据下载（TCP通达信协议） |
 | flask | 3.1.3 | Web后端 |
 | flask-socketio | 5.6.1 | WebSocket推送 |
 | flask-cors | — | CORS支持 |
-| echarts | — | 前端K线/仪表盘图表 |
+| echarts | — | 前端K线/收益曲线图表 |
 | vue-router | 4 | 前端路由 |
 | socket.io-client | — | 前端WebSocket |
 
@@ -336,3 +398,13 @@ D:\Desktop\量化vnPY\
 ├── main.py                        # 主入口
 └── README.md                      # 本文档
 ```
+
+### 数据源优先级参考
+
+本项目的数据源优先级参考了 [a-stock-data](https://github.com/simonlin1212/a-stock-data) 仓库的设计：
+
+| 优先级 | 源 | 协议 | IP封禁风险 |
+|--------|-----|------|-----------|
+| 1 | mootdx | TCP(7709) | 极低 |
+| 2 | 新浪 | HTTP | 低 |
+| 3 | 东方财富 | HTTP | 中 |

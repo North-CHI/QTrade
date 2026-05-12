@@ -17,7 +17,7 @@ class Database:
         self._conn: Optional[sqlite3.Connection] = None
 
     def connect(self) -> None:
-        self._conn = sqlite3.connect(self._path)
+        self._conn = sqlite3.connect(self._path, check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
         logger.info(f"数据库已连接: {self._path}")
 
@@ -29,6 +29,10 @@ class Database:
 
     def _ensure_conn(self) -> sqlite3.Connection:
         if not self._conn:
+            self.connect()
+        try:
+            self._conn.execute("SELECT 1")
+        except sqlite3.ProgrammingError:
             self.connect()
         return self._conn
 

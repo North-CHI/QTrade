@@ -1,7 +1,8 @@
 """
 账户/持仓 API
 """
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
+from qtrade.core.config import LOG_DIR
 
 account_bp = Blueprint("account", __name__)
 
@@ -32,3 +33,16 @@ def get_positions():
         }
         for p in positions.values()
     ])
+
+
+@account_bp.route("/logs")
+def get_logs():
+    """读取最近N条日志"""
+    lines = int(request.args.get("lines", 100))
+    log_path = LOG_DIR / "qtrade.log"
+    if not log_path.exists():
+        return jsonify([])
+    with open(log_path, encoding="utf-8", errors="replace") as f:
+        all_lines = f.readlines()
+    recent = all_lines[-lines:]
+    return jsonify([line.rstrip() for line in recent])

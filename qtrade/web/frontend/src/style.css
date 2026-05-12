@@ -1,5 +1,5 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { background: #0f0f1a; color: #a8b2d1; font-family: 'Segoe UI', system-ui, sans-serif; }
+body { background: #0f0f1a; color: #a8b2d1; font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif; }
 #app { width: 100%; }
 
 .card {
@@ -25,6 +25,7 @@ tr:hover td { background: #16213e; }
 .btn-secondary:hover { background: #2a2a3e; }
 
 .grid { display: grid; gap: 16px; }
+.grid-5 { grid-template-columns: repeat(5, 1fr); }
 .grid-4 { grid-template-columns: repeat(4, 1fr); }
 .grid-2 { grid-template-columns: repeat(2, 1fr); }
 

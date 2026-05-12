@@ -21,6 +21,9 @@ async function fetchOrders() {
   recentTrades.value = orders.filter(o => o.status === 'filled').slice(0, 5)
 }
 
+const dirLabel = { buy: '买入', sell: '卖出' }
+const statusLabel = { filled: '已成交', rejected: '已拒绝', pending: '待处理', submitted: '已提交', partial_filled: '部分成交', cancelled: '已撤销' }
+
 onMounted(() => {
   fetchAccount()
   fetchPositions()
@@ -32,22 +35,22 @@ onMounted(() => {
 </script>
 
 <template>
-  <h2 style="color:#e6f1ff;margin-bottom:20px">Dashboard</h2>
+  <h2 style="color:#e6f1ff;margin-bottom:20px">首页概览</h2>
   <div class="grid grid-4">
     <div class="card">
-      <div class="card-title">Total Value</div>
+      <div class="card-title">总资产</div>
       <div class="stat-value">{{ account.total_value?.toLocaleString() }}</div>
     </div>
     <div class="card">
-      <div class="card-title">Cash</div>
+      <div class="card-title">可用资金</div>
       <div class="stat-value">{{ account.cash?.toLocaleString() }}</div>
     </div>
     <div class="card">
-      <div class="card-title">Positions Value</div>
+      <div class="card-title">持仓市值</div>
       <div class="stat-value">{{ account.positions_value?.toLocaleString() }}</div>
     </div>
     <div class="card">
-      <div class="card-title">Drawdown</div>
+      <div class="card-title">当前回撤</div>
       <div class="stat-value" :style="{color: account.drawdown > 0.05 ? '#f87171' : '#4ade80'}">
         {{ (account.drawdown * 100)?.toFixed(2) }}%
       </div>
@@ -56,9 +59,9 @@ onMounted(() => {
 
   <div class="grid grid-2" style="margin-top:20px">
     <div class="card">
-      <div class="card-title">Positions</div>
+      <div class="card-title">持仓列表</div>
       <table v-if="positions.length">
-        <thead><tr><th>Symbol</th><th>Qty</th><th>Avg Price</th><th>Value</th></tr></thead>
+        <thead><tr><th>代码</th><th>数量</th><th>均价</th><th>市值</th></tr></thead>
         <tbody>
           <tr v-for="p in positions" :key="p.symbol">
             <td>{{ p.symbol }}</td><td>{{ p.quantity }}</td>
@@ -67,22 +70,22 @@ onMounted(() => {
           </tr>
         </tbody>
       </table>
-      <p v-else style="text-align:center;color:#5a6380;padding:24px">No positions</p>
+      <p v-else style="text-align:center;color:#5a6380;padding:24px">暂无持仓</p>
     </div>
     <div class="card">
-      <div class="card-title">Recent Trades</div>
+      <div class="card-title">近期成交</div>
       <table v-if="recentTrades.length">
-        <thead><tr><th>Symbol</th><th>Direction</th><th>Volume</th><th>Status</th></tr></thead>
+        <thead><tr><th>代码</th><th>方向</th><th>数量</th><th>状态</th></tr></thead>
         <tbody>
           <tr v-for="t in recentTrades" :key="t.order_id">
             <td>{{ t.symbol }}</td>
-            <td :class="t.direction === 'buy' ? 'tag-buy' : 'tag-sell'">{{ t.direction }}</td>
+            <td :class="t.direction === 'buy' ? 'tag-buy' : 'tag-sell'">{{ dirLabel[t.direction] || t.direction }}</td>
             <td>{{ t.filled_volume }}</td>
-            <td :class="'tag-' + t.status">{{ t.status }}</td>
+            <td :class="'tag-' + t.status">{{ statusLabel[t.status] || t.status }}</td>
           </tr>
         </tbody>
       </table>
-      <p v-else style="text-align:center;color:#5a6380;padding:24px">No trades</p>
+      <p v-else style="text-align:center;color:#5a6380;padding:24px">暂无成交</p>
     </div>
   </div>
 </template>

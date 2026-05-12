@@ -79,8 +79,15 @@ class DataManager:
         start: Optional[str] = None,
         end: Optional[str] = None,
     ) -> pd.DataFrame:
-        """查询分钟K数据"""
-        return self._db.load_bar_min(symbol, freq, start, end)
+        """查询分钟K数据，本地没有则自动下载"""
+        df = self._db.load_bar_min(symbol, freq, start, end)
+        if df.empty:
+            logger.info(f"本地无分钟数据，自动下载: {symbol}")
+            raw_code = symbol.replace("SH", "").replace("SZ", "")
+            self.sync_min(raw_code, freq)
+            normalized = _normalize_symbol(raw_code)
+            df = self._db.load_bar_min(normalized, freq, start, end)
+        return df
 
     def get_symbols(self) -> list[str]:
         """获取本地已存储的所有股票代码"""

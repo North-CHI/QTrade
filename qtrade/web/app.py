@@ -89,6 +89,20 @@ def create_app(dm, pm, om, rm, ee):
     ee.register(EventType.POSITION_UPDATE, _on_position)
     ee.register(EventType.ACCOUNT_UPDATE, _on_account)
 
+    def _on_log(event: Event):
+        data = event.data
+        msg = data if isinstance(data, str) else str(data)
+        _push("log_update", {"level": "info", "message": msg, "source": event.event_type.value})
+
+    def _on_error(event: Event):
+        data = event.data
+        msg = data.get("error", str(data)) if isinstance(data, dict) else str(data)
+        source = data.get("source", "") if isinstance(data, dict) else ""
+        _push("log_update", {"level": "error", "message": msg, "source": source})
+
+    ee.register(EventType.LOG, _on_log)
+    ee.register(EventType.ERROR, _on_error)
+
     # ── Serve Vue 前端（生产模式）──
     @app.route("/")
     @app.route("/<path:path>")

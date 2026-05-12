@@ -22,10 +22,15 @@ def _strategy_to_code(strategy: StrategyBase) -> str:
 def init(context):
     context._strategy = _STRATEGY_INSTANCE_
     context._strategy.init()
+    context._bar_count = 0
+    context._total_bars = _TOTAL_BARS_
 
 def handle_bar(context, bar_dict):
     context._strategy.bind(context, bar_dict)
     context._strategy.on_bar(bar_dict)
+    context._bar_count += 1
+    if hasattr(_builtins_, '_BT_PROGRESS_FN_') and _builtins_._BT_PROGRESS_FN_:
+        _builtins_._BT_PROGRESS_FN_(context._bar_count, context._total_bars, str(context.now))
 """
 
 
@@ -36,6 +41,7 @@ def run_backtest(
     capital: float = 1_000_000.0,
     benchmark: Optional[str] = None,
     db: Optional[Database] = None,
+    progress_fn: Optional[callable] = None,
 ) -> dict:
     """
     运行回测，注入自定义 SQLite 数据源
@@ -62,6 +68,15 @@ def run_backtest(
             # 注入策略实例和指标函数到全局
             import builtins
             builtins._STRATEGY_INSTANCE_ = strategy
+            # 计算回测区间内的交易日数
+            conn = db._ensure_conn()
+            cursor = conn.execute(
+                "SELECT COUNT(DISTINCT date) FROM bar_daily WHERE date >= ? AND date <= ?",
+                (start_date, end_date),
+            )
+            builtins._TOTAL_BARS_ = cursor.fetchone()[0]
+            builtins._builtins_ = builtins
+            builtins._BT_PROGRESS_FN_ = progress_fn
             from qtrade.strategy.indicators import ma, ema, rsi, macd, boll, atr, cross_above, cross_below
             builtins.ma = ma
             builtins.ema = ema
@@ -113,7 +128,7 @@ def run_backtest(
     finally:
         Environment.__init__ = _original_env_init
         # 清理全局注入
-        for name in ['_STRATEGY_INSTANCE_', 'ma', 'ema', 'rsi', 'macd', 'boll', 'atr', 'cross_above', 'cross_below']:
+        for name in ['_STRATEGY_INSTANCE_', '_TOTAL_BARS_', '_builtins_', '_BT_PROGRESS_FN_', 'ma', 'ema', 'rsi', 'macd', 'boll', 'atr', 'cross_above', 'cross_below']:
             if hasattr(__builtins__ if isinstance(__builtins__, dict) else builtins, name):
                 try:
                     delattr(builtins, name)
@@ -124,14 +139,14 @@ def run_backtest(
 
 
 def _extract_summary(result) -> dict:
-    """从回测结果中提取关键指标"""
+    """从回测结果中提取关键指标和每日净值数据"""
     if isinstance(result, dict):
         analyser = result.get("sys_analyser")
         if analyser is None:
             return {"raw_result": "回测完成，无分析结果"}
         try:
             summary_data = analyser["summary"]
-            return {
+            summary = {
                 "total_return": round(summary_data.get("total_returns", 0), 4),
                 "annualized_return": round(summary_data.get("annualized_returns", 0), 4),
                 "max_drawdown": round(summary_data.get("max_drawdown", 0), 4),
@@ -142,6 +157,18 @@ def _extract_summary(result) -> dict:
                 "volatility": round(summary_data.get("volatility", 0), 4),
                 "sortino": round(summary_data.get("sortino", 0), 4),
             }
+            # 提取每日净值曲线
+            portfolio = analyser.get("portfolio")
+            if portfolio is not None and "unit_net_value" in portfolio.columns:
+                nav = portfolio["unit_net_value"]
+                dates = [str(d.date()) if hasattr(d, "date") else str(d) for d in portfolio.index]
+                # 计算每日收益率: (当日净值 / 前日净值) - 1
+                daily_returns = (nav / nav.shift(1).fillna(1) - 1).fillna(0)
+                summary["daily_nav"] = [
+                    {"date": dates[i], "nav": round(float(nav.iloc[i]), 4), "return_pct": round(float(daily_returns.iloc[i]) * 100, 2)}
+                    for i in range(len(nav))
+                ]
+            return summary
         except Exception as e:
             return {"raw_result": str(e)}
 
