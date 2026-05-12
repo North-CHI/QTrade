@@ -1,0 +1,1 @@
+from qtrade.web.app import create_app

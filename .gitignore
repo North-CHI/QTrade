@@ -1,0 +1,24 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Database
+data/qtrade.db-shm
+data/qtrade.db-wal
+
+# Logs
+logs/
+
+# Node
+qtrade/web/frontend/node_modules/
+qtrade/web/frontend/dist/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

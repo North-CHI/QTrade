@@ -1,0 +1,88 @@
+<script setup>
+import { ref, onMounted } from 'vue'
+import { useWebSocket } from '../composables/websocket.js'
+
+const { socket } = useWebSocket()
+const account = ref({ cash: 0, total_value: 0, available_cash: 0, positions_value: 0, drawdown: 0 })
+const positions = ref([])
+const recentTrades = ref([])
+
+async function fetchAccount() {
+  const res = await fetch('/api/account')
+  account.value = await res.json()
+}
+async function fetchPositions() {
+  const res = await fetch('/api/positions')
+  positions.value = await res.json()
+}
+async function fetchOrders() {
+  const res = await fetch('/api/orders')
+  const orders = await res.json()
+  recentTrades.value = orders.filter(o => o.status === 'filled').slice(0, 5)
+}
+
+onMounted(() => {
+  fetchAccount()
+  fetchPositions()
+  fetchOrders()
+  socket.on('account_update', data => { account.value = data })
+  socket.on('position_update', () => fetchPositions())
+  socket.on('trade_update', () => fetchOrders())
+})
+</script>
+
+<template>
+  <h2 style="color:#e6f1ff;margin-bottom:20px">Dashboard</h2>
+  <div class="grid grid-4">
+    <div class="card">
+      <div class="card-title">Total Value</div>
+      <div class="stat-value">{{ account.total_value?.toLocaleString() }}</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Cash</div>
+      <div class="stat-value">{{ account.cash?.toLocaleString() }}</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Positions Value</div>
+      <div class="stat-value">{{ account.positions_value?.toLocaleString() }}</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Drawdown</div>
+      <div class="stat-value" :style="{color: account.drawdown > 0.05 ? '#f87171' : '#4ade80'}">
+        {{ (account.drawdown * 100)?.toFixed(2) }}%
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-2" style="margin-top:20px">
+    <div class="card">
+      <div class="card-title">Positions</div>
+      <table v-if="positions.length">
+        <thead><tr><th>Symbol</th><th>Qty</th><th>Avg Price</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr v-for="p in positions" :key="p.symbol">
+            <td>{{ p.symbol }}</td><td>{{ p.quantity }}</td>
+            <td>{{ p.avg_price?.toFixed(2) }}</td>
+            <td>{{ p.market_value?.toLocaleString() }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else style="text-align:center;color:#5a6380;padding:24px">No positions</p>
+    </div>
+    <div class="card">
+      <div class="card-title">Recent Trades</div>
+      <table v-if="recentTrades.length">
+        <thead><tr><th>Symbol</th><th>Direction</th><th>Volume</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr v-for="t in recentTrades" :key="t.order_id">
+            <td>{{ t.symbol }}</td>
+            <td :class="t.direction === 'buy' ? 'tag-buy' : 'tag-sell'">{{ t.direction }}</td>
+            <td>{{ t.filled_volume }}</td>
+            <td :class="'tag-' + t.status">{{ t.status }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else style="text-align:center;color:#5a6380;padding:24px">No trades</p>
+    </div>
+  </div>
+</template>

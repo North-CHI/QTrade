@@ -1,0 +1,12 @@
+{
+  "gateway": "mock",
+  "initial_capital": 1000000,
+  "risk": {
+    "stop_loss_ratio": 0.05,
+    "stop_profit_ratio": 0.10,
+    "position_limit_ratio": 0.30,
+    "max_drawdown_ratio": 0.15,
+    "circuit_breaker_loss_count": 3,
+    "circuit_breaker_pause_minutes": 30
+  }
+}

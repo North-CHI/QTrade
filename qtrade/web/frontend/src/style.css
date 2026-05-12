@@ -1,0 +1,41 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0f0f1a; color: #a8b2d1; font-family: 'Segoe UI', system-ui, sans-serif; }
+#app { width: 100%; }
+
+.card {
+  background: #1a1a2e; border-radius: 8px; padding: 16px;
+  border: 1px solid #2a2a3e;
+}
+.card-title { color: #e94560; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+
+.stat-value { font-size: 28px; color: #e6f1ff; font-weight: 700; }
+.stat-label { font-size: 12px; color: #5a6380; }
+
+table { width: 100%; border-collapse: collapse; }
+th { background: #16213e; color: #5a6380; font-size: 12px; padding: 8px 12px; text-align: left; }
+td { padding: 8px 12px; border-bottom: 1px solid #2a2a3e; font-size: 13px; color: #a8b2d1; }
+tr:hover td { background: #16213e; }
+
+.btn {
+  background: #e94560; color: #fff; padding: 8px 16px; border: none;
+  border-radius: 6px; cursor: pointer; font-size: 14px;
+}
+.btn:hover { background: #c73650; }
+.btn-secondary { background: #16213e; color: #a8b2d1; }
+.btn-secondary:hover { background: #2a2a3e; }
+
+.grid { display: grid; gap: 16px; }
+.grid-4 { grid-template-columns: repeat(4, 1fr); }
+.grid-2 { grid-template-columns: repeat(2, 1fr); }
+
+input, select {
+  background: #16213e; border: 1px solid #2a2a3e; color: #e6f1ff;
+  padding: 8px 12px; border-radius: 6px; font-size: 14px; width: 100%;
+}
+input:focus, select:focus { border-color: #e94560; outline: none; }
+
+.tag-buy { color: #4ade80; }
+.tag-sell { color: #f87171; }
+.tag-filled { color: #4ade80; }
+.tag-rejected { color: #f87171; }
+.tag-pending { color: #fbbf24; }
